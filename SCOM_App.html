@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SCOM v3.4 - إصلاح المنبه الموثوق</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+<style>
+/* تعاريف الوضع الليلي (الافتراضي) */
+:root {
+    --bg-color: #0d1117;
+    --text-color: #c9d1d9;
+    --card-bg: #1f2937;
+    --border-color: #374151;
+    --accent-color: #38bdf8;
+    --accent-hover: #0ea5e9;
+    --input-bg: #1f2937;
+}
+/* تعاريف الوضع النهاري */
+html.light-mode {
+    --bg-color: #f3f4f6;
+    --text-color: #1f2937;
+    --card-bg: #ffffff;
+    --border-color: #e5e7eb;
+    --accent-color: #1d4ed8;
+    --accent-hover: #1e40af;
+    --input-bg: #f9fafb;
+}
+
+body {
+    font-family: 'Cairo', 'Inter', sans-serif;
+    background: var(--bg-color);
+    color: var(--text-color);
+    transition: background-color 0.3s, color 0.3s;
+}
+.app-container{max-width:450px;}
+.nav-icon.active{color:var(--accent-color);}
+.timer-display{font-family:'Inter',monospace;font-size:3rem;letter-spacing:2px;color:var(--text-color);text-shadow:0 0 10px rgba(56,189,248,0.5);}
+.btn-action{transition:all 0.2s ease-in-out;}
+.btn-action:hover{transform:translateY(-2px);box-shadow:0 4px 15px rgba(56,189,248,0.3);}
+.tab-content {height: 100%;}
+
+/* تحسين مسافات الدردشة */
+.chat-message {
+    padding: 12px;
+    border-radius: 12px;
+    margin-bottom: 10px; 
+    max-width: 85%;
+    word-wrap: break-word;
+}
+.chat-message.ai {
+    background: var(--card-bg);
+    color: var(--text-color);
+    margin-right: auto;
+}
+.chat-message.user {
+    background: var(--accent-color);
+    color: white;
+    margin-left: auto;
+}
+
+.stats-card, .search-result-card, .settings-group {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+}
+/* إضافة تحديد اتجاه النص لحقول الإدخال وإزالة الفصل */
+.input-field[dir="rtl"], .task-item span, .chat-message {
+    text-align: right; 
+    direction: rtl; /* التأكد من العرض الصحيح للكلمات والجمل */
+}
+.input-field {
+    background-color: var(--input-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+}
+.loading-dots:after {
+    content: ' .';
+    animation: dots 1s steps(5, end) infinite;
+}
+@keyframes dots {
+  0%, 20% { opacity: 0; }
+  40% { opacity: 1; text-shadow: .25em 0 0 transparent, .5em 0 0 transparent;}
+  60% { text-shadow: .25em 0 0 var(--text-color), .5em 0 0 transparent;}
+  80%, 100% { text-shadow: .25em 0 0 var(--text-color), .5em 0 0 var(--text-color);}
+}
+.citation-link {
+    background-color: rgba(56, 189, 248, 0.2);
+    color: var(--accent-color);
+    border-radius: 4px;
+    padding: 2px 4px;
+    display: inline-block;
+    margin-top: 4px;
+    margin-left: 4px;
+    font-size: 0.75rem;
+}
+</style>
+</head>
+<body class="flex items-center justify-center min-h-screen">
+
+<div id="app" class="app-container w-full h-screen flex flex-col shadow-2xl overflow-hidden">
+
+<header class="p-4 border-b border-gray-800 flex justify-between items-center sticky top-0 bg-[var(--bg-color)] z-10 transition-colors" id="app-header">
+<h1 class="text-2xl font-bold text-sky-400">SCOM v3.4</h1>
+<p id="header-title" class="text-xl font-medium text-[var(--text-color)] transition-colors">الموقت</p>
+</header>
+
+<main id="content-area" class="flex-grow overflow-y-auto p-4 pb-20 relative"></main>
+
+<nav class="fixed bottom-0 left-0 right-0 w-full max-w-lg mx-auto bg-[var(--card-bg)] border-t border-[var(--border-color)] z-20 shadow-2xl rounded-t-xl transition-colors" id="app-nav">
+<div class="flex justify-around items-center h-16">
+<button data-tab="timer" class="nav-icon active flex flex-col items-center text-gray-500 hover:text-sky-400 pt-2"><i class="fas fa-hourglass-half text-xl"></i><span class="text-xs mt-1">الموقت</span></button>
+<button data-tab="stats" class="nav-icon flex flex-col items-center text-gray-500 hover:text-sky-400 pt-2"><i class="fas fa-chart-line text-xl"></i><span class="text-xs mt-1">الإحصائيات</span></button>
+<button data-tab="tasks" class="nav-icon flex flex-col items-center text-gray-500 hover:text-sky-400 pt-2"><i class="fas fa-list-check text-xl"></i><span class="text-xs mt-1">المهام</span></button>
+<button data-tab="ai-coach" class="nav-icon flex flex-col items-center text-gray-500 hover:text-sky-400 pt-2"><i class="fas fa-brain text-xl"></i><span class="text-xs mt-1">المدرب الذكي</span></button>
+<button data-tab="search" class="nav-icon flex flex-col items-center text-gray-500 hover:text-sky-400 pt-2"><i class="fas fa-magnifying-glass text-xl"></i><span class="text-xs mt-1">بحث كوكل</span></button>
+<button data-tab="settings" class="nav-icon flex flex-col items-center text-gray-500 hover:text-sky-400 pt-2"><i class="fas fa-gear text-xl"></i><span class="text-xs mt-1">الإعدادات</span></button>
+</div>
+</nav>
+
+<div id="modal-container" class="fixed inset-0 bg-black bg-opacity-75 hidden items-center justify-center z-50 p-4">
+<div class="bg-[var(--card-bg)] p-6 rounded-xl shadow-2xl max-w-xs w-full text-center transition-colors">
+<h3 id="modal-title" class="text-xl font-bold text-sky-400 mb-2"></h3>
+<p id="modal-message" class="text-[var(--text-color)] mb-4 transition-colors"></p>
+<button onclick="closeModal()" class="bg-sky-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-sky-700 transition-colors">حسناً</button>
+</div>
+</div>
+
+</div>
+
+<script>
+// ========== الثوابت وإعدادات API ==========
+const apiKey = ""; 
+const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+const aiSystemPrompt = "أنت مدرب دراسي ذكي (AI Study Coach). مهمتك هي تقديم نصيحة دراسية محفزة ومفيدة ودقيقة. استخدم Google Search للوصول إلى معلومات حديثة عند الحاجة. أجب باللغة العربية فقط وبطريقة ودية ومهنية.";
+const searchSystemPrompt = "أنت محرك بحث متقدم. قم بتقديم نتائج بحث موجزة ومباشرة باللغة العربية استنادًا إلى استعلام المستخدم.";
+
+// تعريف الأوقات الافتراضية بالدقائق
+const DEFAULT_TIMES_MINUTES = {
+    STUDY: 45,       
+    SHORT_BREAK: 10, 
+    LONG_BREAK: 60,  
+};
+
+// URL للملف الصوتي الذي رفعه المستخدم
+const ALERT_SOUND_URL = "uploaded:4_5779481428571980637.mp3";
+
+const DEFAULT_SETTINGS = {
+    isDarkMode: true,
+    sessionCount: 1, // عدد الجلسات الافتراضي
+    // القيم الافتراضية لأوقات الموقت
+    studyTime: DEFAULT_TIMES_MINUTES.STUDY,
+    shortBreakTime: DEFAULT_TIMES_MINUTES.SHORT_BREAK,
+    longBreakTime: DEFAULT_TIMES_MINUTES.LONG_BREAK,
+};
+
+// ========== حالة الإعدادات والإحصائيات المركزية ==========
+let appSettings = JSON.parse(localStorage.getItem('scom_settings') || '{}');
+appSettings = { ...DEFAULT_SETTINGS, ...appSettings };
+
+let scomStats = JSON.parse(localStorage.getItem('scom_stats') || '{}');
+scomStats = {
+    totalStudySeconds: scomStats.totalStudySeconds || 0,
+    totalBreakSeconds: scomStats.totalBreakSeconds || 0,
+    sessionsCompleted: scomStats.sessionsCompleted || 0,
+    totalTasksCompleted: scomStats.totalTasksCompleted || 0, 
+};
+
+function saveSettings() {
+    localStorage.setItem('scom_settings', JSON.stringify(appSettings));
+}
+function saveStats() {
+    localStorage.setItem('scom_stats', JSON.stringify(scomStats));
+}
+
+function formatTime(totalSeconds) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    
+    if (hours > 0) {
+        return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+    }
+    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+}
+
+// ========== وضع الليل/النهار (Theme) ==========
+function applyTheme(isDark) {
+    if (isDark) {
+        document.documentElement.classList.remove('light-mode');
+        appSettings.isDarkMode = true;
+    } else {
+        document.documentElement.classList.add('light-mode');
+        appSettings.isDarkMode = false;
+    }
+    saveSettings();
+}
+
+// ========== نظام الصوت الجديد (تهيئة قسرية وتحميل مسبق) ==========
+let audioContext = null;
+let alarmBuffer = null;
+let isAudioInitialized = false;
+
+// 1. Initialises and tries to load the user's MP3 buffer
+function initAudioSystem() {
+    if (isAudioInitialized) {
+        // إذا تمت التهيئة بالفعل، حاول فقط استئناف السياق (مطلوب إذا تم إيقافه مؤقتًا)
+        if (audioContext && audioContext.state === 'suspended') {
+            audioContext.resume().catch(e => console.error("Resume failed on subsequent click:", e));
+        }
+        return;
+    }
+
+    try {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        isAudioInitialized = true;
+        
+        // Immediately try to resume (must be called after a user gesture like a click)
+        audioContext.resume().then(() => {
+            console.log("AudioContext resumed successfully.");
+            
+            // Start loading the MP3 buffer asynchronously
+            fetch(ALERT_SOUND_URL)
+                .then(response => {
+                    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+                    return response.arrayBuffer();
+                })
+                .then(arrayBuffer => audioContext.decodeAudioData(arrayBuffer))
+                .then(buffer => {
+                    alarmBuffer = buffer;
+                    console.log("Custom alarm sound loaded successfully (Buffer).");
+                })
+                .catch(e => {
+                    console.warn("Could not load custom MP3 from buffer. Relying on tone fallback.", e);
+                    // في حالة فشل التحميل، نعتمد على النغمة الاحتياطية فقط
+                });
+            
+        }).catch(e => {
+            console.error("AudioContext resume failed on first click:", e);
+        });
+
+    } catch (e) {
+        console.error('Audio Context creation failed:', e);
+    }
+}
+
+// 2. Playback function using Web Audio API (الأكثر موثوقية)
+function playAlertSound() {
+    if (!audioContext || audioContext.state !== 'running') {
+        console.error("Audio Context is not active or running. Trying direct Audio() as final resort.");
+        // Try the direct Audio() object as a last resort fallback, outside the Web Audio system
+        try {
+            new Audio(ALERT_SOUND_URL).play().catch(e => console.error("Direct Audio() playback failed too:", e));
+        } catch(e) {
+            console.error("Direct Audio() initialization error:", e);
+        }
+        return;
+    }
+
+    try {
+        if (alarmBuffer) {
+            // Play the pre-loaded MP3 buffer
+            const source = audioContext.createBufferSource();
+            const gainNode = audioContext.createGain();
+            gainNode.gain.setValueAtTime(0.7, audioContext.currentTime); // 70% volume
+            
+            source.buffer = alarmBuffer;
+            source.connect(gainNode).connect(audioContext.destination);
+            source.start(0);
+            console.log("Playing pre-loaded MP3 buffer via Web Audio.");
+            return;
+        }
+
+        // Fallback: Robust Tone Generation using the active AudioContext
+        console.log("Playing robust tone fallback via Web Audio.");
+        const oscillator = audioContext.createOscillator();
+        const gainNode = audioContext.createGain();
+
+        oscillator.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+        
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(440, audioContext.currentTime);
+        gainNode.gain.setValueAtTime(0, audioContext.currentTime);
+        gainNode.gain.linearRampToValueAtTime(0.5, audioContext.currentTime + 0.01);
+        gainNode.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.8);
+
+        oscillator.start();
+        oscillator.stop(audioContext.currentTime + 0.8);
+
+    } catch (e) {
+        console.error('Web Audio API Playback Error:', e);
+    }
+}
+
+
+// ========== مودال ==========
+window.showModal=(t,m)=>{document.getElementById('modal-title').textContent=t;document.getElementById('modal-message').textContent=m;document.getElementById('modal-container').classList.remove('hidden');document.getElementById('modal-container').classList.add('flex');};
+window.closeModal=()=>{document.getElementById('modal-container').querySelector('.bg-sky-600').onclick=window.closeModalOriginal;document.getElementById('modal-container').classList.add('hidden');document.getElementById('modal-container').classList.remove('flex');};
+window.closeModalOriginal=()=>closeModal(); 
+
+// ========== وظائف Gemini API و Backoff ==========
+async function fetchWithBackoff(url, options, maxRetries = 5) {
+    for (let i = 0; i < maxRetries; i++) {
+        try {
+            const response = await fetch(url, options);
+            if (response.status === 429 && i < maxRetries - 1) {
+                const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                await new Promise(resolve => setTimeout(resolve, delay));
+                continue;
+            }
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response;
+        } catch (error) {
+            if (i === maxRetries - 1) throw error;
+            const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+    }
+}
+
+// ========== إدارة التبويبات (حفظ الحالة) ==========
+const TAB_TITLES = {
+    'timer': 'الموقت - نظام الجلسات',
+    'stats': 'الإحصائيات',
+    'tasks': 'إدارة المهام',
+    'ai-coach': 'المدرب الذكي (Gemini)',
+    'search': 'بحث كوكل',
+    'settings': 'الإعدادات'
+};
+
+function loadTabContent(tab){
+  const header=document.getElementById('header-title');
+  
+  document.querySelectorAll('.nav-icon').forEach(b=>b.classList.remove('active'));
+  document.querySelector(`.nav-icon[data-tab="${tab}"]`)?.classList.add('active');
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+
+  const contentSection = document.getElementById(`tab-${tab}`);
+  if (contentSection) {
+      contentSection.classList.remove('hidden');
+      header.textContent = TAB_TITLES[tab] || 'SCOM v3.4';
+      
+      // تحديث البيانات في الوقت الحقيقي
+      if (tab === 'stats') refreshStatsDisplay();
+      if (tab === 'settings') refreshSettingsDisplay();
+  }
+}
+
+document.querySelectorAll('.nav-icon').forEach(b=>b.addEventListener('click',e=>loadTabContent(e.currentTarget.getAttribute('data-tab'))));
+
+
+// ========== تعريف محتوى التبويبات (HTML) ==========
+
+const getTimerContent = () => `
+  <div class="flex flex-col items-center">
+    <div class="w-full bg-[var(--card-bg)] p-4 rounded-xl shadow-md mb-6">
+        <label for="session-count" class="block mb-2 text-lg font-semibold text-sky-400">عدد الجلسات المطلوب:</label>
+        <input type="number" id="session-count" value="${appSettings.sessionCount}" min="1" class="input-field w-full p-3 rounded-lg text-center font-bold text-xl">
+        <p class="text-sm text-gray-400 mt-2">الجلسة الواحدة = (دراسة + استراحة قصيرة) × 3 + دراسة أخيرة + استراحة طويلة.</p>
+    </div>
+
+    <p class="text-center text-[var(--text-color)] mt-4 text-sm" id="session-info">الجلسة المكتملة: ${scomStats.sessionsCompleted} من ${appSettings.sessionCount} | الدورة: 1 من 4</p>
+    <p class="text-center text-[var(--text-color)] font-bold text-xl" id="timer-status">دورة دراسة</p>
+
+    <div class="timer-display text-center mt-6 p-8 bg-[var(--card-bg)] rounded-full shadow-lg" id="timer-display">00:00</div>
+    
+    <div class="flex justify-center gap-4 mt-8 w-full">
+      <button class="btn-action bg-sky-600 px-6 py-3 rounded-xl hover:bg-sky-700 font-semibold flex-1 max-w-[120px]" id="timer-start-btn">بدء</button>
+      <button class="btn-action bg-red-600 px-6 py-3 rounded-xl hover:bg-red-700 font-semibold flex-1 max-w-[120px]" id="timer-reset-btn">إعادة ضبط</button>
+    </div>
+  </div>
+`;
+
+const getStatsContent = () => `
+  <h2 class="text-2xl font-bold text-sky-400 mb-6 border-b border-[var(--border-color)] pb-2">لوحة التحكم والتقدم</h2>
+  <div class="grid grid-cols-1 gap-4" id="stats-grid">
+      <!-- يتم تعبئة الإحصائيات هنا بواسطة JS -->
+  </div>
+`;
+
+const getTasksContent = () => `
+  <div class="flex gap-2 mb-4">
+    <!-- تم إضافة dir="rtl" لضمان الكتابة الطبيعية -->
+    <input type="text" id="task-input" dir="rtl" placeholder="أدخل المهمة" class="flex-grow p-3 rounded-lg input-field focus:ring-sky-500 focus:border-sky-500">
+    <button id="task-add" class="btn-action bg-sky-600 px-4 py-2 rounded-lg hover:bg-sky-700 font-semibold">إضافة</button>
+  </div>
+  <!-- تم إضافة dir="rtl" للحاوية لضمان العرض الطبيعي -->
+  <div id="tasks-list" dir="rtl" class="flex flex-col gap-2"></div>
+`;
+
+const getAICoachContent = () => `
+  <div class="flex flex-col h-full">
+    <!-- تم إضافة dir="rtl" للحاوية لضمان العرض الطبيعي -->
+    <div class="chat-container custom-scrollbar overflow-y-auto flex-grow h-64 mb-4" id="chat-container" dir="rtl">
+      <div class="chat-message ai">مرحباً! أنا مدربك الذكي. اسألني عن أي استراتيجية دراسية أو معلومات تحتاجها لمذاكرتك اليوم.</div>
+    </div>
+    <div class="flex gap-2 sticky bottom-0 pt-2 bg-[var(--bg-color)]">
+      <!-- تم إضافة dir="rtl" لضمان الكتابة الطبيعية -->
+      <input type="text" id="chat-input" dir="rtl" placeholder="اكتب رسالتك..." class="flex-grow p-3 rounded-lg input-field focus:ring-sky-500 focus:border-sky-500">
+      <button id="chat-send" class="btn-action bg-sky-600 py-3 px-4 rounded-lg hover:bg-sky-700 font-semibold"><i class="fas fa-paper-plane"></i></button>
+    </div>
+  </div>
+`;
+
+const getSearchContent = () => `
+  <div class="flex gap-2 mb-4">
+    <!-- تم إضافة dir="rtl" لضمان الكتابة الطبيعية -->
+    <input type="text" id="search-input" dir="rtl" placeholder="اكتب استعلام البحث هنا..." class="flex-grow p-3 rounded-lg input-field focus:ring-sky-500 focus:border-sky-500">
+    <button id="search-btn" class="btn-action bg-sky-600 py-3 px-4 rounded-lg hover:bg-sky-700 font-semibold"><i class="fas fa-magnifying-glass"></i></button>
+  </div>
+  <!-- تم إضافة dir="rtl" للحاوية لضمان العرض الطبيعي -->
+  <div id="search-results-area" dir="rtl" class="flex flex-col gap-4">
+      <p class="text-center text-gray-500 mt-4">استخدم محرك البحث للحصول على معلومات حديثة.</p>
+  </div>
+`;
+
+const getSettingsContent = () => `
+    <h2 class="text-2xl font-bold text-sky-400 mb-6 border-b border-[var(--border-color)] pb-2">إعدادات التطبيق</h2>
+
+    <!-- وضع الليل/النهار -->
+    <div class="settings-group p-4 mb-6 rounded-xl">
+        <h3 class="text-xl font-semibold mb-3">تفضيلات الواجهة</h3>
+        <div class="flex justify-between items-center">
+            <label for="theme-toggle-display" class="text-lg">الوضع <span id="theme-toggle-display">${appSettings.isDarkMode ? 'الليلي' : 'النهاري'}</span></label>
+            <button id="theme-toggle" class="px-4 py-2 rounded-full text-white font-semibold">
+                <i class="fas ${appSettings.isDarkMode ? 'fa-moon' : 'fa-sun'}" id="theme-toggle-icon"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- إعدادات الموقت المرنة -->
+    <div class="settings-group p-4 mb-6 rounded-xl">
+        <h3 class="text-xl font-semibold mb-4">ضبط نظام الموقت</h3>
+        
+        <div class="space-y-3">
+            <label class="block text-sm font-medium">وقت الدراسة (بالدقائق):</label>
+            <input type="number" id="setting-study-time" value="${appSettings.studyTime}" min="1" class="input-field w-full p-2 rounded-lg text-center font-bold">
+            
+            <label class="block text-sm font-medium mt-3">وقت الاستراحة القصيرة (بالدقائق):</label>
+            <input type="number" id="setting-short-break-time" value="${appSettings.shortBreakTime}" min="1" class="input-field w-full p-2 rounded-lg text-center font-bold">
+            
+            <label class="block text-sm font-medium mt-3">وقت الاستراحة الطويلة (بالدقائق):</label>
+            <input type="number" id="setting-long-break-time" value="${appSettings.longBreakTime}" min="1" class="input-field w-full p-2 rounded-lg text-center font-bold">
+        </div>
+        
+        <button id="save-timer-settings" class="btn-action bg-sky-600 px-4 py-2 rounded-lg w-full font-semibold hover:bg-sky-700 mt-4">حفظ أوقات الموقت الجديدة</button>
+
+        <button id="reset-timer-default" class="btn-action bg-gray-600 px-4 py-2 rounded-lg w-full font-semibold hover:bg-gray-700 mt-2">وضع افتراضي للموقت (45/10/60)</button>
+        
+        <button id="reset-session-default" class="btn-action bg-gray-600 px-4 py-2 rounded-lg w-full font-semibold hover:bg-gray-700 mt-4">إعادة ضبط عدد الجلسات (افتراضياً 1)</button>
+    </div>
+
+    <!-- إعادة ضبط الإحصائيات -->
+    <div class="settings-group p-4 mb-6 rounded-xl text-center">
+         <h3 class="text-xl font-semibold mb-4">إدارة البيانات</h3>
+        <button id="reset-stats-btn" class="btn-action bg-red-600 px-4 py-2 rounded-lg font-semibold hover:bg-red-700">إعادة ضبط جميع الإحصائيات والمهام</button>
+    </div>
+`;
+
+
+// ========== الإحصائيات (منطق التحديث) ==========
+function refreshStatsDisplay() {
+    const statsGrid = document.getElementById('stats-grid');
+    if (!statsGrid) return;
+    
+    const tasks = JSON.parse(localStorage.getItem('tasks') || '[]');
+    const totalActiveTasks = tasks.length;
+    // المهام المكتملة (إجمالي التاريخ) يتم سحبها من scomStats
+    const completedTasksHistory = scomStats.totalTasksCompleted;
+    
+    statsGrid.innerHTML = `
+        <!-- إحصائيات الجلسات -->
+        <div class="stats-card p-4 rounded-xl">
+            <h3 class="text-xl font-semibold text-[var(--text-color)] mb-3"><i class="fas fa-calendar-check text-sky-400 ml-2"></i> الجلسات المكتملة</h3>
+            
+            <div class="flex justify-between items-center mb-2 p-3 bg-[var(--border-color)] rounded-lg">
+                <span class="text-gray-400">إجمالي الجلسات المنجزة:</span>
+                <span class="text-green-400 font-bold text-2xl">${scomStats.sessionsCompleted}</span>
+            </div>
+
+            <p class="text-sm text-center mt-2 text-gray-400">الجلسة = 4 دورات دراسة + استراحة طويلة.</p>
+        </div>
+
+        <!-- إحصائيات الموقت -->
+        <div class="stats-card p-4 rounded-xl">
+            <h3 class="text-xl font-semibold text-[var(--text-color)] mb-3"><i class="fas fa-clock text-sky-400 ml-2"></i> إجمالي وقت التركيز</h3>
+            
+            <div class="flex justify-between items-center mb-2 p-3 bg-[var(--border-color)] rounded-lg">
+                <span class="text-gray-400">وقت الدراسة:</span>
+                <span class="text-green-400 font-bold">${formatTime(scomStats.totalStudySeconds)}</span>
+            </div>
+            
+            <div class="flex justify-between items-center p-3 bg-[var(--border-color)] rounded-lg">
+                <span class="text-gray-400">وقت الاستراحة:</span>
+                <span class="text-yellow-400 font-bold">${formatTime(scomStats.totalBreakSeconds)}</span>
+            </div>
+        </div>
+
+        <!-- إحصائيات المهام الجديدة -->
+        <div class="stats-card p-4 rounded-xl">
+            <h3 class="text-xl font-semibold text-[var(--text-color)] mb-3"><i class="fas fa-list-check text-sky-400 ml-2"></i> أداء المهام</h3>
+            
+            <div class="flex justify-between items-center mb-2 p-3 bg-[var(--border-color)] rounded-lg">
+                <span class="text-gray-400">إجمالي المهام (النشطة حالياً):</span>
+                <span class="text-[var(--text-color)] font-bold">${totalActiveTasks}</span>
+            </div>
+
+            <div class="flex justify-between items-center p-3 bg-[var(--border-color)] rounded-lg">
+                <span class="text-gray-400">المهام المكتملة (إجمالي التاريخ):</span>
+                <span class="text-green-400 font-bold">${completedTasksHistory}</span>
+            </div>
+
+            <div class="mt-4">
+                <span class="text-sm text-gray-400 block mb-1">نسبة الإنجاز (نشط/مكتمل مؤقت):</span>
+                <div class="w-full bg-[var(--border-color)] rounded-full h-3">
+                    <div class="bg-green-500 h-3 rounded-full" style="width: ${totalActiveTasks > 0 ? (tasks.filter(t => t.done).length / totalActiveTasks) * 100 : 0}%;"></div>
+                </div>
+                <p class="text-sm text-center mt-1 text-[var(--text-color)]">${totalActiveTasks > 0 ? Math.round((tasks.filter(t => t.done).length / totalActiveTasks) * 100) : 0}%</p>
+            </div>
+        </div>
+    `;
+}
+
+// ========== الإعدادات (منطق التحديث) ==========
+function refreshSettingsDisplay() {
+    const themeToggle = document.getElementById('theme-toggle');
+    const themeIcon = document.getElementById('theme-toggle-icon');
+    const themeDisplay = document.getElementById('theme-toggle-display');
+
+    if (themeToggle) {
+        themeToggle.className = `px-4 py-2 rounded-full text-white font-semibold ${appSettings.isDarkMode ? 'bg-sky-600' : 'bg-gray-400'}`;
+    }
+    if (themeIcon) themeIcon.className = `fas ${appSettings.isDarkMode ? 'fa-moon' : 'fa-sun'}`;
+    if (themeDisplay) themeDisplay.textContent = appSettings.isDarkMode ? 'الليلي' : 'النهاري';
+    
+    // تحديث قيم حقول إدخال الأوقات
+    if(document.getElementById('setting-study-time')) document.getElementById('setting-study-time').value = appSettings.studyTime;
+    if(document.getElementById('setting-short-break-time')) document.getElementById('setting-short-break-time').value = appSettings.shortBreakTime;
+    if(document.getElementById('setting-long-break-time')) document.getElementById('setting-long-break-time').value = appSettings.longBreakTime;
+}
+
+function setupSettings() {
+    refreshSettingsDisplay(); 
+
+    // 1. منطق تبديل الوضع (Theme)
+    document.getElementById('theme-toggle').onclick = () => {
+        applyTheme(!appSettings.isDarkMode);
+        refreshSettingsDisplay(); 
+    };
+
+    // 2. منطق حفظ أوقات الموقت الجديدة
+    document.getElementById('save-timer-settings').onclick = () => {
+        const study = parseInt(document.getElementById('setting-study-time').value);
+        const short = parseInt(document.getElementById('setting-short-break-time').value);
+        const long = parseInt(document.getElementById('setting-long-break-time').value);
+
+        if (isNaN(study) || isNaN(short) || isNaN(long) || study <= 0 || short <= 0 || long <= 0) {
+            showModal('خطأ','الرجاء إدخال أوقات صحيحة وموجبة (بالدقائق).');
+            return;
+        }
+
+        appSettings.studyTime = study;
+        appSettings.shortBreakTime = short;
+        appSettings.longBreakTime = long;
+        saveSettings();
+        initializeTimer(); 
+        loadTabContent('timer'); 
+        showModal('تم الحفظ','تم حفظ أوقات الموقت الجديدة.');
+    };
+    
+    // 3. منطق إعادة ضبط أوقات الموقت للوضع الافتراضي
+    document.getElementById('reset-timer-default').onclick = () => {
+        appSettings.studyTime = DEFAULT_TIMES_MINUTES.STUDY;
+        appSettings.shortBreakTime = DEFAULT_TIMES_MINUTES.SHORT_BREAK;
+        appSettings.longBreakTime = DEFAULT_TIMES_MINUTES.LONG_BREAK;
+        saveSettings();
+        initializeTimer(); 
+        loadTabContent('timer'); 
+        refreshSettingsDisplay(); // لتحديث حقول الإدخال
+        showModal('تم إعادة الضبط','تمت إعادة ضبط أوقات الموقت إلى الوضع الافتراضي (45/10/60).');
+    };
+
+
+    // 4. منطق إعادة ضبط عدد الجلسات للوضع الافتراضي
+    document.getElementById('reset-session-default').onclick = () => {
+        appSettings.sessionCount = DEFAULT_SETTINGS.sessionCount;
+        saveSettings();
+        initializeTimer(); 
+        loadTabContent('timer'); 
+        showModal('تم إعادة الضبط','تمت إعادة ضبط عدد الجلسات إلى القيمة الافتراضية (1).');
+    };
+
+    // 5. منطق إعادة ضبط الإحصائيات
+    document.getElementById('reset-stats-btn').onclick = () => {
+        showModal(
+            'تأكيد إعادة الضبط',
+            'هل أنت متأكد من إعادة ضبط جميع الإحصائيات والمهام؟ هذا الإجراء لا يمكن التراجع عنه.',
+        );
+        document.getElementById('modal-container').querySelector('.bg-sky-600').onclick = () => {
+            scomStats = { 
+                totalStudySeconds: 0, 
+                totalBreakSeconds: 0, 
+                sessionsCompleted: 0, 
+                totalTasksCompleted: 0 
+            };
+            localStorage.setItem('tasks', '[]');
+            saveStats();
+            closeModal();
+            showModal('تم','تم إعادة ضبط الإحصائيات والمهام بنجاح.');
+            refreshStatsDisplay(); 
+            initializeTimer();
+        };
+    };
+}
+
+
+// ========== موقت (نظام الجلسات الآلي) ==========
+let timer={
+    interval:null,
+    time:0,
+    isRunning:false,
+    isStudy:true,
+    isPaused:false,
+    currentCycleStartTime: 0,
+    internalCycle: 0, // 0 = استراحة طويلة/إيقاف، 1-4 = دورة (دراسة أو استراحة قصيرة)
+    totalSessions: 1, 
+    sessionsCompleted: 0
+};
+
+function initializeTimer() {
+    timer.totalSessions = parseInt(document.getElementById('session-count')?.value || appSettings.sessionCount);
+    timer.sessionsCompleted = scomStats.sessionsCompleted;
+    
+    // القيم الحالية للموقت بالثواني بناءً على الإعدادات
+    const currentStudyTime = appSettings.studyTime * 60;
+    
+    // إذا لم يكن قيد التشغيل، نبدأ بأول دورة دراسة
+    if (!timer.isRunning && !timer.isPaused) {
+        timer.isStudy = true;
+        timer.internalCycle = 1;
+        timer.time = currentStudyTime;
+    } 
+    
+    updateTimerUI();
+}
+
+function updateTimerUI() {
+    const display = document.getElementById('timer-display');
+    const statusEl = document.getElementById('timer-status');
+    const sessionInfoEl = document.getElementById('session-info');
+    const startBtn = document.getElementById('timer-start-btn');
+    const sessionCountInput = document.getElementById('session-count');
+
+    // تحديث المدخلات عند التوقف فقط
+    if (!timer.isRunning && sessionCountInput) {
+        sessionCountInput.value = timer.totalSessions;
+        sessionCountInput.disabled = false;
+    } else if(sessionCountInput) {
+        sessionCountInput.disabled = true;
+    }
+
+    if (display) display.textContent = formatTime(timer.time);
+    
+    let phaseName = '';
+    const currentStudyTime = appSettings.studyTime;
+    const currentShortBreakTime = appSettings.shortBreakTime;
+    const currentLongBreakTime = appSettings.longBreakTime;
+    
+    if (timer.isStudy) {
+        phaseName = `دورة دراسة (${currentStudyTime} دقيقة)`;
+    } else if (timer.internalCycle === 0) {
+        phaseName = `استراحة طويلة (${currentLongBreakTime} دقيقة)`;
+    } else {
+        phaseName = `استراحة قصيرة (${currentShortBreakTime} دقيقة)`;
+    }
+
+    if (statusEl) statusEl.textContent = phaseName;
+    
+    let cycleText = '';
+    if (timer.isStudy && timer.internalCycle > 0) {
+         cycleText = `الدورة: ${timer.internalCycle} من 4`;
+    } else if (!timer.isStudy && timer.internalCycle > 0) {
+         cycleText = `استراحة الدورة ${timer.internalCycle} من 4`;
+    } else if (!timer.isStudy && timer.internalCycle === 0) {
+         cycleText = `استراحة طويلة نهاية الجلسة`;
+    }
+
+    if (sessionInfoEl) sessionInfoEl.innerHTML = `الجلسات المكتملة: ${timer.sessionsCompleted} من ${timer.totalSessions} | ${cycleText}`;
+    
+    if (startBtn) {
+        startBtn.textContent = timer.isRunning ? 'إيقاف مؤقت' : (timer.sessionsCompleted >= timer.totalSessions ? 'اكتملت الجلسات' : 'بدء');
+        startBtn.disabled = timer.sessionsCompleted >= timer.totalSessions && !timer.isRunning; // لا يمكن البدء إذا اكتملت الجلسات
+    }
+}
+
+
+// وظيفة للانتقال التلقائي للدورة التالية
+function autoStartNextPhase(nextPhaseMessage) {
+    // 1. تشغيل المنبه الصوتي الذي تم تهيئته مسبقًا
+    playAlertSound(); 
+    
+    // نغير وظيفة زر الإغلاق في المودال لضمان عدم التسبب في مشكلة في الـ auto-start
+    document.getElementById('modal-container').querySelector('.bg-sky-600').onclick = window.closeModalOriginal;
+    showModal('انتقال آلي', nextPhaseMessage);
+    
+    // إغلاق المودال تلقائياً والبدء بعد 2.5 ثانية
+    setTimeout(() => {
+        closeModal();
+        const startBtn = document.getElementById('timer-start-btn');
+        if (startBtn && !timer.isRunning && timer.sessionsCompleted < timer.totalSessions) { 
+             // للتأكد من ان الموقت سيبدأ في دورة جديدة 
+             if (timer.time > 0) {
+                 // استخدام .click() للبدء تلقائياً دون إجبار المستخدم
+                 startBtn.click();
+             }
+        }
+    }, 2500); 
+}
+
+function setupTimer(){
+  const startBtn=document.getElementById('timer-start-btn');
+  const resetBtn=document.getElementById('timer-reset-btn');
+  const sessionCountInput = document.getElementById('session-count');
+
+  function determineNextPhase() {
+    const completedTime = timer.currentCycleStartTime; 
+    
+    // جلب الأوقات الحالية بالإعدادات بالثواني
+    const currentStudyTime = appSettings.studyTime * 60;
+    const currentShortBreakTime = appSettings.shortBreakTime * 60;
+    const currentLongBreakTime = appSettings.longBreakTime * 60;
+    
+    // 1. تسجيل الوقت والإحصائيات
+    if (timer.isStudy) {
+        scomStats.totalStudySeconds += completedTime;
+    } else {
+        scomStats.totalBreakSeconds += completedTime;
+    }
+    saveStats();
+
+    // 2. التحول من دراسة إلى استراحة
+    if (timer.isStudy) {
+        timer.isStudy = false;
+        
+        if (timer.internalCycle < 4) {
+            // استراحة قصيرة بعد دورات 1، 2، 3
+            timer.time = currentShortBreakTime;
+            autoStartNextPhase(`رائع! انتهت دورة الدراسة رقم ${timer.internalCycle}. ستبدأ الاستراحة القصيرة (${appSettings.shortBreakTime} دقيقة) تلقائياً.`);
+            // internalCycle يبقى كما هو لأنه يمثل الدورة التي انتهت للتو
+        } else {
+            // استراحة طويلة بعد الدورة 4 (نهاية الجلسة)
+            timer.internalCycle = 0; // إشارة للاستراحة الطويلة
+            timer.time = currentLongBreakTime;
+            autoStartNextPhase(`مجهود عظيم! انتهت دورة الدراسة الأخيرة. حان وقت استراحة طويلة (${appSettings.longBreakTime} دقيقة).`);
+        }
+        
+    // 3. التحول من استراحة إلى دراسة
+    } else {
+        // انتهت الاستراحة (القصيرة أو الطويلة)
+        timer.isStudy = true;
+        
+        if (timer.internalCycle === 0) {
+            // انتهاء الاستراحة الطويلة: تبدأ جلسة جديدة
+            scomStats.sessionsCompleted++;
+            timer.sessionsCompleted = scomStats.sessionsCompleted;
+            saveStats();
+
+            if (timer.sessionsCompleted >= timer.totalSessions) {
+                 // إيقاف تام
+                 playAlertSound(); // رنين نهاية الجلسات
+                 showModal('تهانينا!', `لقد أكملت جميع الجلسات المطلوبة (${timer.totalSessions}). عمل ممتاز!`);
+                 resetTimerState(false); // إيقاف بدون إعادة ضبط إجمالي عدد الجلسات
+                 return;
+            }
+
+            // بدء دورة دراسة جديدة (الدورة 1 من الجلسة التالية)
+            timer.internalCycle = 1;
+            timer.time = currentStudyTime;
+            autoStartNextPhase(`انتهت الاستراحة الطويلة! لنبدأ الجلسة رقم ${timer.sessionsCompleted + 1}. سيبدأ الموقت (${appSettings.studyTime} دقيقة) تلقائياً.`);
+            
+        } else {
+            // انتهاء الاستراحة القصيرة: تبدأ دورة دراسة جديدة ضمن نفس الجلسة
+            timer.internalCycle++;
+            timer.time = currentStudyTime;
+            autoStartNextPhase(`انتهت الاستراحة القصيرة! لنعد لدورة الدراسة رقم ${timer.internalCycle} (${appSettings.studyTime} دقيقة). سيبدأ الموقت تلقائياً.`);
+        }
+    }
+    
+    timer.currentCycleStartTime = timer.time; // ضبط وقت الدورة الجديدة
+    updateTimerUI();
+  }
+  
+  function resetTimerState(shouldResetSessionCount = true) {
+    clearInterval(timer.interval);
+    timer.isRunning = false;
+    timer.isPaused = false;
+    timer.internalCycle = 0; 
+    timer.currentCycleStartTime = 0;
+    
+    if(shouldResetSessionCount) {
+        // إعادة ضبط عدد الجلسات الذي اختاره المستخدم
+        appSettings.sessionCount = DEFAULT_SETTINGS.sessionCount;
+        saveSettings();
+    }
+    
+    initializeTimer();
+    updateTimerUI();
+    if(startBtn) startBtn.textContent = 'بدء';
+  }
+  
+  // تحديث عدد الجلسات من الإدخال
+  if(sessionCountInput) {
+    sessionCountInput.onchange = () => {
+        const newCount = parseInt(sessionCountInput.value);
+        if (newCount < 1 || isNaN(newCount)) {
+            sessionCountInput.value = timer.totalSessions;
+            showModal('خطأ','الرجاء إدخال عدد صحيح موجب للجلسات.');
+            return;
+        }
+        appSettings.sessionCount = newCount;
+        saveSettings();
+        timer.totalSessions = newCount;
+        updateTimerUI();
+    };
+  }
+  
+  if(startBtn) startBtn.onclick = () => {
+    // 1. تهيئة نظام الصوت فورًا عند نقرة المستخدم (لتجاوز قيود المتصفح)
+    initAudioSystem();
+
+    if(timer.sessionsCompleted >= timer.totalSessions) {
+        showModal('اكتملت الجلسات','لقد أنهيت العدد المحدد من الجلسات. يمكنك إعادة ضبط المؤقت للبدء من جديد.');
+        return;
+    }
+    
+    if(timer.isRunning){
+      clearInterval(timer.interval);
+      timer.isRunning=false;
+      timer.isPaused=true;
+      updateTimerUI();
+      return;
+    }
+    
+    if(timer.isPaused) {
+        timer.isPaused = false;
+    } else {
+        // بدء دورة جديدة (أول بدء أو بعد إعادة ضبط)
+        if (timer.time === 0) {
+            determineNextPhase(); // يجب أن لا يحدث هذا إذا كانت الدورة قد بدأت بالفعل
+        } else {
+            timer.currentCycleStartTime = timer.time;
+        }
+    }
+    
+    timer.isRunning=true;
+    updateTimerUI();
+    
+    timer.interval=setInterval(()=>{
+      timer.time--;
+      updateTimerUI();
+      
+      if(timer.time<=0){
+        clearInterval(timer.interval);
+        timer.isRunning=false;
+        if(startBtn) startBtn.textContent='بدء';
+        determineNextPhase(); // الانتقال التلقائي للدورة التالية أو الإيقاف (والذي يشغل المنبه)
+      }
+    },1000);
+  };
+  
+  if(resetBtn) resetBtn.onclick=() => {
+    resetTimerState(true);
+    showModal('إعادة ضبط','تمت إعادة ضبط الموقت وعدد الجلسات.');
+  };
+  
+  initializeTimer();
+}
+
+// ========== المهام (منطق إحصائيات محسن) ==========
+function setupTasks(){
+  const input=document.getElementById('task-input');
+  const addBtn=document.getElementById('task-add');
+  const list=document.getElementById('tasks-list');
+  let tasks=JSON.parse(localStorage.getItem('tasks')||'[]');
+  
+  function render(){
+    list.innerHTML='';
+    if(tasks.length === 0) {
+        list.innerHTML = '<p class="text-center text-gray-500 mt-4">لا توجد مهام حاليًا. أضف مهمتك الأولى!</p>';
+    }
+    tasks.forEach((t,i)=>{
+      const div=document.createElement('div');
+      // تم إزالة أي تأثيرات عكسية لضمان العرض الطبيعي
+      div.className='task-item p-3 flex justify-between items-center rounded-xl shadow-sm border border-[var(--border-color)] '+(t.done?' opacity-60':'');
+      div.innerHTML=`
+        <span class="flex-grow text-[var(--text-color)] ${t.done ? 'line-through text-gray-500' : ''}">${t.text}</span>
+        <div class="flex gap-2">
+          <button class="complete-btn text-green-400 hover:text-green-300 transition-colors bg-[var(--border-color)] p-2 rounded-full w-8 h-8 flex items-center justify-center">${t.done ? '🔄' : '✔'}</button>
+          <button class="delete-btn text-red-400 hover:text-red-300 transition-colors bg-[var(--border-color)] p-2 rounded-full w-8 h-8 flex items-center justify-center">✖</button>
+        </div>
+      `;
+      
+      div.querySelector('.complete-btn').onclick=()=>{
+        const wasDone = tasks[i].done;
+        tasks[i].done = !tasks[i].done;
+
+        // إذا تم وضع علامة اكتمال لأول مرة، نزيد العداد الدائم
+        if (tasks[i].done && !wasDone) {
+            scomStats.totalTasksCompleted++;
+            saveStats();
+        }
+        // لا يتم إنقاص العداد إذا تم إلغاء علامة الاكتمال، لأنه يمثل التاريخ
+        saveRender();
+      };
+      
+      div.querySelector('.delete-btn').onclick=()=>{tasks.splice(i,1);saveRender();};
+      list.appendChild(div);
+    });
+  }
+  function saveRender(){
+    localStorage.setItem('tasks',JSON.stringify(tasks));
+    render();
+  }
+  
+  if(input) input.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') {
+      if(input.value.trim()===''){
+        showModal('خطأ','الرجاء إدخال نص المهمة.'); 
+        return;
+      }
+      tasks.push({text:input.value.trim(),done:false});
+      if(input) input.value='';
+      saveRender();
+    }
+  });
+
+  if(addBtn) addBtn.onclick=()=>{
+    if(input.value.trim()===''){
+      showModal('خطأ','الرجاء إدخال نص المهمة.'); 
+      return;
+    }
+    tasks.push({text:input.value.trim(),done:false});
+    if(input) input.value='';
+    saveRender();
+  }
+  render();
+}
+
+// ========== AI Chat (Gemini API) - إصلاح الكتابة ==========
+function setupAIChat(){
+  const container=document.getElementById('chat-container');
+  const input=document.getElementById('chat-input');
+  const sendBtn=document.getElementById('chat-send');
+  let chatHistory = JSON.parse(localStorage.getItem('chatHistory') || '[]');
+  let isAILoading = false;
+
+  const renderHistory = () => {
+      container.innerHTML = '';
+      if (chatHistory.length === 0) {
+           chatHistory.push({ role: 'ai', text: 'مرحباً! أنا مدربك الذكي. اسألني عن أي استراتيجية دراسية أو معلومات تحتاجها لمذاكرتك اليوم.' });
+           localStorage.setItem('chatHistory', JSON.stringify(chatHistory));
+      }
+      chatHistory.forEach(msg => {
+          const div=document.createElement('div');
+          div.className=`chat-message ${msg.role === 'user' ? 'user' : 'ai'}`;
+          
+          // عرض النص الطبيعي
+          div.innerHTML = msg.text; 
+          
+          container.appendChild(div);
+      });
+      container.scrollTop = container.scrollHeight;
+  }
+  renderHistory();
+
+  const sendMessage = async () => {
+    // هنا يتم استخدام النص الأصلي والطبيعي من حقل الإدخال
+    const userQuery = input.value.trim();
+    if(!userQuery || isAILoading) return;
+    
+    isAILoading = true;
+    if(sendBtn) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    }
+
+    // استخدام النص الأصلي مباشرة
+    chatHistory.push({ role: 'user', text: userQuery });
+    if(input) input.value = ''; 
+    renderHistory();
+    container.scrollTop = container.scrollHeight;
+
+    const aiDiv=document.createElement('div');
+    aiDiv.className='chat-message ai loading-dots';
+    aiDiv.textContent='... جاري التفكير';
+    container.appendChild(aiDiv);
+    container.scrollTop = container.scrollHeight;
+
+    // تهيئة المحتويات لإرسالها لـ Gemini
+    const contents = chatHistory.map(msg => ({
+        role: msg.role === 'user' ? 'user' : 'model',
+        // تنظيف HTML tags قبل إرسال النص إلى الـ API
+        parts: [{ text: msg.text.replace(/<[^>]*>?/gm, '') }] 
+    }));
+
+
+    const payload = {
+        contents: contents,
+        tools: [{ "google_search": {} }], 
+        systemInstruction: {
+            parts: [{ text: aiSystemPrompt }]
+        },
+    };
+
+    const options = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    };
+
+    try {
+        const response = await fetchWithBackoff(apiUrl, options);
+        const result = await response.json();
+        
+        const candidate = result.candidates?.[0];
+        let text = 'عذراً، حدث خطأ أثناء جلب الإجابة.';
+        let sources = [];
+
+        if (candidate && candidate.content?.parts?.[0]?.text) {
+          text = candidate.content.parts[0].text;
+          
+          const groundingMetadata = candidate.groundingMetadata;
+          if (groundingMetadata && groundingMetadata.groundingAttributions) {
+              sources = groundingMetadata.groundingAttributions
+                  .map(attribution => ({
+                      uri: attribution.web?.uri,
+                      title: attribution.web?.title,
+                  }))
+                  .filter(source => source.uri && source.title);
+          }
+        }
+        
+        aiDiv.classList.remove('loading-dots');
+        let responseHTML = text;
+        
+        if (sources.length > 0) {
+            responseHTML += '<div class="mt-2 text-xs text-gray-400 border-t border-[var(--border-color)] pt-2">';
+            responseHTML += '<p class="mb-1 text-sky-400 font-bold">المصادر المرجعية:</p>';
+            sources.forEach((source, index) => {
+                responseHTML += `<a href="${source.uri}" target="_blank" class="citation-link" title="${source.title}">[${index + 1}]</a>`;
+            });
+            responseHTML += '</div>';
+        }
+
+        aiDiv.innerHTML = responseHTML;
+        // إضافة رسالة الـ AI للسجل
+        chatHistory.push({ role: 'ai', text: responseHTML });
+        localStorage.setItem('chatHistory', JSON.stringify(chatHistory));
+
+    } catch (error) {
+        aiDiv.classList.remove('loading-dots');
+        aiDiv.textContent = 'حدث خطأ غير متوقع في الاتصال. حاول مرة أخرى.';
+        console.error('Gemini API Error:', error);
+    } finally {
+        isAILoading = false;
+        if(sendBtn) {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = '<i class="fas fa-paper-plane"></i>';
+        }
+        container.scrollTop = container.scrollHeight;
+    }
+  };
+
+  if(sendBtn) sendBtn.onclick = sendMessage;
+  if(input) input.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') {
+      sendMessage();
+    }
+  });
+}
+
+// ========== بحث كوكل (Gemini API for Search) - إصلاح الكتابة ==========
+function setupGoogleSearch(){
+    const input = document.getElementById('search-input');
+    const searchBtn = document.getElementById('search-btn');
+    const resultsArea = document.getElementById('search-results-area');
+    let isSearching = false;
+    let searchResults = JSON.parse(sessionStorage.getItem('searchResults') || '[]');
+
+    const renderResults = () => {
+        resultsArea.innerHTML = '';
+        if (searchResults.length === 0) {
+            resultsArea.innerHTML = '<p class="text-center text-gray-500 mt-4">استخدم محرك البحث للحصول على معلومات حديثة.</p>';
+            return;
+        }
+
+        // عرض استعلام البحث الطبيعي
+        const queryDisplay = searchResults[0].query;
+        const summary = searchResults[1].summary;
+        const sources = searchResults.slice(2);
+
+        const queryCard = document.createElement('div');
+        queryCard.className = 'search-result-card p-4 rounded-xl shadow-md mb-4 border-l-4 border-sky-500';
+        // عرض النص الطبيعي
+        queryCard.innerHTML = `<h3 class="font-bold text-gray-400 mb-2">استعلامك:</h3><p class="text-[var(--text-color)] font-bold text-lg">${queryDisplay}</p>`;
+        resultsArea.appendChild(queryCard);
+        
+        // عرض الملخص
+        const summaryCard = document.createElement('div');
+        summaryCard.className = 'search-result-card p-4 rounded-xl shadow-md mb-4 border-l-4 border-green-500';
+        summaryCard.innerHTML = `<h3 class="font-bold text-green-400 mb-2">ملخص البحث:</h3><p class="text-[var(--text-color)]">${summary}</p>`;
+        resultsArea.appendChild(summaryCard);
+        
+        // عرض المصادر
+        if (sources.length > 0) {
+            const sourcesHeader = document.createElement('h3');
+            sourcesHeader.className = 'font-bold text-lg text-[var(--text-color)] mb-2 mt-4';
+            sourcesHeader.textContent = 'روابط ونتائج إضافية:';
+            resultsArea.appendChild(sourcesHeader);
+
+            sources.forEach(source => {
+                const linkCard = document.createElement('a');
+                linkCard.href = source.uri;
+                linkCard.target = '_blank';
+                linkCard.className = 'search-result-card block p-3 rounded-lg hover:ring-2 hover:ring-sky-500 transition-shadow';
+                linkCard.innerHTML = `
+                    <h4 class="text-sky-400 font-semibold text-base">${source.title}</h4>
+                    <p class="text-sm text-gray-400 mt-1">${source.snippet || '... اضغط لرؤية المزيد'}</p>
+                    <p class="text-xs text-green-400 mt-1 truncate">${source.uri}</p>
+                `;
+                resultsArea.appendChild(linkCard);
+            });
+        }
+    }
+    renderResults(); 
+
+    const performSearch = async () => {
+        // هنا يتم استخدام النص الأصلي والطبيعي من حقل الإدخال
+        const userQuery = input.value.trim();
+        if (!userQuery || isSearching) return;
+
+        isSearching = true;
+        if(searchBtn) {
+            searchBtn.disabled = true;
+            searchBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        }
+        resultsArea.innerHTML = '<p class="text-center text-sky-400 mt-4 loading-dots">جاري البحث...</p>';
+        
+        const payload = {
+            contents: [{ parts: [{ text: userQuery }] }],
+            tools: [{ "google_search": {} }], 
+            systemInstruction: {
+                parts: [{ text: searchSystemPrompt }]
+            },
+        };
+
+        const options = {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        };
+
+        try {
+            const response = await fetchWithBackoff(apiUrl, options);
+            const result = await response.json();
+            
+            const candidate = result.candidates?.[0];
+            let summaryText = 'عذراً، لم يتم العثور على نتائج ذات صلة.';
+            let sources = [];
+
+            if (candidate && candidate.content?.parts?.[0]?.text) {
+                summaryText = candidate.content.parts[0].text;
+                
+                const groundingMetadata = candidate.groundingMetadata;
+                if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                    sources = groundingMetadata.groundingAttributions
+                        .map(attribution => ({
+                            uri: attribution.web?.uri,
+                            title: attribution.web?.title,
+                            snippet: attribution.web?.snippet,
+                        }))
+                        .filter(source => source.uri && source.title);
+                }
+            }
+            
+            // نحفظ الاستعلام الأصلي والملخص والمصادر
+            searchResults = [{ query: userQuery }, { summary: summaryText }, ...sources];
+            sessionStorage.setItem('searchResults', JSON.stringify(searchResults));
+            if(input) input.value = ''; // تفريغ الحقل بعد نجاح البحث
+
+        } catch (error) {
+            resultsArea.innerHTML = '<p class="text-center text-red-500 mt-4">خطأ في الاتصال بخدمة البحث. تأكد من توفر اتصال الإنترنت.</p>';
+            console.error('Search Error:', error);
+        } finally {
+            isSearching = false;
+            if(searchBtn) {
+                searchBtn.disabled = false;
+                searchBtn.innerHTML = '<i class="fas fa-magnifying-glass"></i>';
+            }
+            renderResults();
+        }
+    };
+
+    if(searchBtn) searchBtn.onclick = performSearch;
+    if(input) input.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+            performSearch();
+        }
+    });
+}
+
+
+// ========== تهيئة التطبيق الكاملة (تشغيل لمرة واحدة) ==========
+function initializeAppContent() {
+    const mainContentArea = document.getElementById('content-area');
+    const tabs = ['timer', 'stats', 'tasks', 'ai-coach', 'search', 'settings'];
+
+    tabs.forEach(tab => {
+        const section = document.createElement('section');
+        section.id = `tab-${tab}`;
+        section.className = 'tab-content h-full w-full overflow-y-auto hidden';
+        
+        let contentHTML = '';
+        if (tab === 'timer') contentHTML = getTimerContent();
+        else if (tab === 'stats') contentHTML = getStatsContent();
+        else if (tab === 'tasks') contentHTML = getTasksContent();
+        else if (tab === 'ai-coach') contentHTML = getAICoachContent();
+        else if (tab === 'search') contentHTML = getSearchContent();
+        else if (tab === 'settings') contentHTML = getSettingsContent();
+        
+        section.innerHTML = contentHTML;
+        mainContentArea.appendChild(section);
+    });
+    
+    // إرفاق المستمعات وضبط الحالة لمرة واحدة
+    applyTheme(appSettings.isDarkMode); 
+    initializeTimer(); 
+    setupTimer(); 
+    setupTasks();
+    setupAIChat();
+    setupGoogleSearch();
+    setupSettings(); 
+    
+    // تحميل التبويب الافتراضي
+    loadTabContent('timer');
+}
+
+window.onload = initializeAppContent;
+</script>
+
+</body>
+</html>
+
